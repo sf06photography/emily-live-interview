@@ -47,8 +47,12 @@ button:disabled{opacity:.5;cursor:default}
   <div class="cap hidden" id="cap"><b id="capWho">Emily</b><span id="capText"></span></div>
   <div class="err hidden" id="err" role="alert"></div>
 
-  <div class="row" id="pre">
-    <button class="primary grow" id="start">Start interview</button>
+  <div id="pre">
+    <label for="code" class="muted" style="display:block;margin:0 0 6px">Access code</label>
+    <div class="row">
+      <input id="code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter the access code" class="grow" style="font:inherit;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);padding:0 14px;min-width:0">
+      <button class="primary" id="start">Start interview</button>
+    </div>
   </div>
   <div class="row hidden" id="live">
     <button class="grow" id="mute" aria-pressed="false">Mute mic</button>
@@ -77,6 +81,9 @@ button:disabled{opacity:.5;cursor:default}
   const SDK = window.LiveAvatarSDK;
   const $ = (id) => document.getElementById(id);
   const v = $("v");
+  const CODEK = "emily-demo-code";
+  function getCode(){ try { return sessionStorage.getItem(CODEK) || ""; } catch (e) { return ""; } }
+  function setCode(c){ try { c ? sessionStorage.setItem(CODEK, c) : sessionStorage.removeItem(CODEK); } catch (e) {} }
   let session = null, token = null, gen = 0, timerId = null, endsAt = 0, stopped = true;
 
   function show(id, on){ $(id).classList.toggle("hidden", !on); }
@@ -138,6 +145,9 @@ button:disabled{opacity:.5;cursor:default}
 
   async function start(){
     err("");
+    const code = ($("code").value || "").trim();
+    if (!code) { err("Enter the access code to start."); $("code").focus(); return; }
+    setCode(code);
     if (!SDK || !SDK.LiveAvatarSession) { err("The video interviewer didn't load. Check the connection and reload the page."); return; }
     const my = ++gen;
     $("start").disabled = true;
@@ -158,10 +168,18 @@ button:disabled{opacity:.5;cursor:default}
     try {
       const r = await fetch(CFG.fn, {
         method: "POST",
-        headers: { "Authorization": "Bearer " + CFG.anon, "apikey": CFG.anon, "Content-Type": "application/json" },
+        headers: { "Authorization": "Bearer " + CFG.anon, "apikey": CFG.anon, "Content-Type": "application/json", "x-demo-code": code },
         body: "{}"
       });
       data = await r.json().catch(function(){ return {}; });
+      if (r.status === 401 && data && data.error === "access_code_required") {
+        if (my !== gen) return;
+        setCode(""); $("code").value = "";
+        phase("pre"); $("start").disabled = false; ph("Press Start when you're ready.", false);
+        err("That access code didn't work. Check it and try again.");
+        $("code").focus();
+        return;
+      }
       if (!r.ok || !data.session_token) throw new Error((data && (data.detail || data.error)) || ("HTTP " + r.status));
     } catch (e) {
       if (my !== gen) return;
@@ -222,6 +240,8 @@ button:disabled{opacity:.5;cursor:default}
     try { if (vc.isMuted) { await vc.unmute(); setMuteUi(false); } else { await vc.mute(); setMuteUi(true); } } catch (e) {}
   };
   $("start").onclick = start;
+  $("code").value = getCode();
+  $("code").addEventListener("keydown", function(e){ if (e.key === "Enter" && !$("start").disabled) start(); });
   $("end").onclick = function(){ stopAll("The interview has ended. Thank you for your time."); };
   $("again").onclick = function(){ stopAll(); err(""); phase("pre"); $("start").disabled = false; ph("Press Start when you're ready. Your browser will ask to use the microphone.", false); };
   phase("pre");
